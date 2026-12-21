@@ -1,0 +1,360 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>Todos los mundos y idiomas — 3D</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Great+Vibes&family=Quicksand:wght@500;600;700&display=swap" rel="stylesheet">
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; user-select: none; -webkit-user-select: none; }
+    html, body {
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      background: #05020a;
+      font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+      color: #fff;
+      touch-action: none;
+    }
+    canvas {
+      position: fixed;
+      inset: 0;
+      width: 100vw;
+      height: 100vh;
+      display: block;
+    }
+    .hud {
+      position: fixed;
+      top: 14px;
+      left: 16px;
+      right: 16px;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      z-index: 10;
+      pointer-events: none;
+    }
+    .stats {
+      font-size: 0.72rem;
+      line-height: 1.38;
+      color: rgba(255, 228, 242, 0.9);
+      background: rgba(22, 8, 28, 0.65);
+      border: 1px solid rgba(255, 175, 218, 0.25);
+      border-radius: 12px;
+      padding: 6px 11px;
+    }
+    .stats strong { color: #ffc2e2; }
+    .btn {
+      pointer-events: auto;
+      background: rgba(255, 105, 165, 0.2);
+      border: 1px solid rgba(255, 195, 225, 0.42);
+      color: #fff2f8;
+      border-radius: 999px;
+      padding: 6px 14px;
+      font-size: 0.76rem;
+      font-family: "Quicksand", sans-serif;
+      font-weight: 700;
+      cursor: pointer;
+    }
+    .btn:active { transform: scale(0.96); }
+    .caption {
+      position: fixed;
+      left: 0;
+      right: 0;
+      bottom: 24px;
+      text-align: center;
+      padding: 0 20px;
+      z-index: 10;
+      pointer-events: none;
+      opacity: 0;
+      transform: translateY(10px);
+      transition: opacity 1.2s ease, transform 1.2s ease;
+    }
+    .caption.show {
+      opacity: 1;
+      transform: translateY(0);
+    }
+    .caption p {
+      font-family: "Great Vibes", cursive;
+      font-size: clamp(1.85rem, 7vw, 2.95rem);
+      line-height: 1.16;
+      color: #ffe8f0;
+      text-shadow:
+        0 0 12px rgba(255, 130, 185, 0.7),
+        0 2px 10px rgba(0, 0, 0, 0.9);
+    }
+    .err {
+      position: fixed;
+      left: 16px;
+      right: 16px;
+      bottom: 90px;
+      background: rgba(127, 29, 29, 0.85);
+      color: #fee2e2;
+      padding: 10px 12px;
+      border-radius: 10px;
+      font-size: 0.75rem;
+      z-index: 20;
+      display: none;
+      white-space: pre-wrap;
+    }
+  </style>
+</head>
+<body>
+  <div class="hud">
+    <div class="stats">
+      <div>sentences: <strong id="sentCount">0</strong> / 23,733</div>
+      <div>languages: <strong id="langCount">1</strong> / 189</div>
+    </div>
+    <button class="btn" id="replayBtn">Repetir</button>
+  </div>
+
+  <canvas id="globeCanvas"></canvas>
+  <div class="err" id="errBox"></div>
+
+  <div class="caption" id="caption">
+    <p>Te amo y te amaría en todos los mundos y idiomas posibles</p>
+  </div>
+
+  <script>
+    const errBox = document.getElementById("errBox");
+    function showErr(msg) {
+      errBox.style.display = "block";
+      errBox.textContent = String(msg);
+    }
+    window.addEventListener("error", (e) => showErr(e.message || e.error));
+
+    const canvas = document.getElementById("globeCanvas");
+    const ctx = canvas.getContext("2d");
+    const sentEl = document.getElementById("sentCount");
+    const langEl = document.getElementById("langCount");
+    const captionEl = document.getElementById("caption");
+
+    const PHRASES = [
+      "Te amo", "I love you", "Je t'aime", "Ti amo", "Eu te amo", "Ich liebe dich",
+      "爱 你", "愛してる", "사랑해", "Я тебя люблю", "أحبك", "Σ' αγαπώ",
+      "Te iubesc", "Kocham cię", "Miluji tě", "Szeretlek", "Jeg elsker deg", "Jag älskar dig",
+      "Rakastan sinua", "Ik hou van jou", "Seni seviyorum", "Mahal kita", "Aku cinta kamu", "Anh yêu em",
+      "ฉันรักคุณ", "Main tumse pyaar karta hoon", "Aloha au ia 'oe", "Volim te", "T'estimo", "Maite zaitut"
+    ];
+
+    let vw = 360, vh = 640, dpr = 1;
+    function resize() {
+      vw = Math.max(1, window.innerWidth || 360);
+      vh = Math.max(1, window.innerHeight || 640);
+      dpr = Math.min(window.devicePixelRatio || 1, 2);
+      canvas.width = Math.floor(vw * dpr);
+      canvas.height = Math.floor(vh * dpr);
+    }
+    resize();
+    window.addEventListener("resize", resize);
+
+    const clamp01 = (v) => Math.max(0, Math.min(1, v));
+
+    const stars = Array.from({ length: 180 }, (_, i) => {
+      const u = ((i * 97.37) % 1000) / 1000;
+      const v = ((i * 53.91) % 1000) / 1000;
+      const theta = u * Math.PI * 2;
+      const phi = Math.acos(2 * v - 1);
+      return {
+        x: Math.sin(phi) * Math.cos(theta),
+        y: Math.cos(phi),
+        z: Math.sin(phi) * Math.sin(theta),
+        size: 0.7 + (i % 3) * 0.5,
+        phase: i * 0.41
+      };
+    });
+
+    const NUM_DOTS = 1500;
+    const globeDots = [];
+    const goldenAngle = Math.PI * (3 - Math.sqrt(5));
+    for (let i = 0; i < NUM_DOTS; i++) {
+      const y = 1 - (i / (NUM_DOTS - 1)) * 2;
+      const rAtY = Math.sqrt(Math.max(0, 1 - y * y));
+      const theta = goldenAngle * i;
+      const x = Math.cos(theta) * rAtY;
+      const z = Math.sin(theta) * rAtY;
+      const lat = Math.asin(y);
+      const lon = Math.atan2(z, x);
+      const land =
+        Math.sin(lon * 2.3 + 0.6) * Math.cos(lat * 2.2 - 0.25) +
+        0.55 * Math.sin(lon * 5.2 - lat * 3.1);
+      globeDots.push({ x, y, z, isLand: land > 0.24 });
+    }
+
+    const ringDots = Array.from({ length: 140 }, (_, i) => ({
+      angle: (i / 140) * Math.PI * 2,
+      radius: 1.32 + (((i * 29) % 100) / 100 - 0.5) * 0.12,
+      yJitter: Math.sin(i * 1.7) * 0.03,
+      size: 1.1 + (i % 3) * 0.55,
+      warm: i % 4 === 0
+    }));
+
+    const wordField = Array.from({ length: 80 }, (_, i) => ({
+      x: ((i * 73) % 100) / 100,
+      y: ((i * 41) % 100) / 100,
+      phrase: PHRASES[i % PHRASES.length],
+      size: 11 + (i % 4) * 3,
+      speed: 0.015 + (i % 4) * 0.006,
+      depth: 0.35 + (i % 5) * 0.16,
+      hue: 325 + (i % 4) * 16
+    }));
+
+    let dragYaw = 0, dragPitch = 0, dragging = false, lastX = 0, lastY = 0;
+    canvas.addEventListener("pointerdown", (e) => {
+      dragging = true;
+      lastX = e.clientX;
+      lastY = e.clientY;
+    });
+    window.addEventListener("pointermove", (e) => {
+      if (!dragging) return;
+      dragYaw += (e.clientX - lastX) * 0.008;
+      dragPitch = Math.max(-0.85, Math.min(0.85, dragPitch + (e.clientY - lastY) * 0.006));
+      lastX = e.clientX;
+      lastY = e.clientY;
+    });
+    window.addEventListener("pointerup", () => { dragging = false; });
+
+    let startTime = performance.now();
+    function reset() {
+      startTime = performance.now();
+      dragYaw = 0;
+      dragPitch = 0;
+      captionEl.classList.remove("show");
+    }
+    document.getElementById("replayBtn").addEventListener("click", reset);
+
+    function draw(now) {
+      try {
+        const elapsed = (now - startTime) / 1000;
+        const cycle = elapsed % 23;
+
+        const pCount = clamp01(cycle / 7.5);
+        sentEl.textContent = Math.round(pCount * 23733).toLocaleString("en-US");
+        langEl.textContent = String(Math.max(1, Math.round(pCount * 189)));
+
+        let overlayAlpha = 0;
+        if (cycle > 7.2 && cycle < 16.5) {
+          overlayAlpha = Math.min(clamp01((cycle - 7.2) / 1.5), 1 - clamp01((cycle - 14.9) / 1.6));
+        }
+        captionEl.classList.toggle("show", cycle > 16.6);
+
+        ctx.save();
+        ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+        ctx.clearRect(0, 0, vw, vh);
+
+        const cx = vw * 0.5;
+        const cy = vh * 0.45;
+        const baseR = Math.min(vw * 0.36, vh * 0.23, 165);
+        const zoom = 1 + overlayAlpha * 1.1;
+        const fov = 560;
+
+        const rotY = elapsed * 0.42 + dragYaw;
+        const rotX = 0.34 + dragPitch;
+        const cosY = Math.cos(rotY), sinY = Math.sin(rotY);
+        const cosX = Math.cos(rotX), sinX = Math.sin(rotX);
+
+        for (const s of stars) {
+          const x1 = s.x * cosY * 0.35 - s.z * sinY * 0.35;
+          const z1 = s.x * sinY * 0.35 + s.z * cosY * 0.35;
+          const p = fov / (fov + (z1 + 1.5) * 140);
+          const tw = 0.3 + 0.6 * (0.5 + 0.5 * Math.sin(elapsed * 2.2 + s.phase));
+          ctx.globalAlpha = tw * 0.7;
+          ctx.fillStyle = "#f5d0fe";
+          ctx.beginPath();
+          ctx.arc(cx + x1 * vw * 0.65 * p, cy + s.y * vh * 0.6 * p, Math.max(0.5, s.size * p), 0, Math.PI * 2);
+          ctx.fill();
+        }
+
+        const halo = ctx.createRadialGradient(cx, cy, baseR * 0.4, cx, cy, baseR * 1.45);
+        halo.addColorStop(0, "rgba(236, 72, 153, 0.14)");
+        halo.addColorStop(0.7, "rgba(126, 34, 206, 0.05)");
+        halo.addColorStop(1, "rgba(0, 0, 0, 0)");
+        ctx.globalAlpha = 1;
+        ctx.fillStyle = halo;
+        ctx.beginPath();
+        ctx.arc(cx, cy, baseR * 1.45, 0, Math.PI * 2);
+        ctx.fill();
+
+        const list = [];
+        const lx = -0.52, ly = -0.62, lz = 0.58;
+
+        for (let i = 0; i < globeDots.length; i++) {
+          const d = globeDots[i];
+          const x1 = d.x * cosY - d.z * sinY;
+          const z1 = d.x * sinY + d.z * cosY;
+          const y2 = d.y * cosX - z1 * sinX;
+          const z2 = d.y * sinX + z1 * cosX;
+          const persp = fov / (fov - z2 * baseR * 0.55);
+          const ndotl = Math.max(0, x1 * lx + y2 * ly + z2 * lz);
+          const depthFade = clamp01((z2 + 1.05) / 2.05);
+
+          list.push({
+            z: z2,
+            sx: cx + x1 * baseR * zoom * persp,
+            sy: cy + y2 * baseR * zoom * persp,
+            rad: (d.isLand ? 2.1 : 1.1) * persp * (0.7 + depthFade * 0.45),
+            alpha: (0.16 + depthFade * 0.84) * (1 - overlayAlpha * 0.45),
+            color: d.isLand
+              ? `rgb(245, ${Math.round(135 + ndotl * 85)}, ${Math.round(200 + ndotl * 45)})`
+              : `rgb(${Math.round(120 + ndotl * 65)}, ${Math.round(65 + ndotl * 55)}, ${Math.round(170 + ndotl * 55)})`
+          });
+        }
+
+        const cosTX = Math.cos(1.16), sinTX = Math.sin(1.16);
+        const cosTZ = Math.cos(-0.32), sinTZ = Math.sin(-0.32);
+        for (const rd of ringDots) {
+          const a = rd.angle + elapsed * 0.55;
+          const rx = Math.cos(a) * rd.radius;
+          const ry = rd.yJitter;
+          const rz = Math.sin(a) * rd.radius;
+          const y1 = ry * cosTX - rz * sinTX;
+          const z1 = ry * sinTX + rz * cosTX;
+          const x2 = rx * cosTZ - y1 * sinTZ;
+          const y2 = rx * sinTZ + y1 * cosTZ;
+          const persp = fov / (fov - z1 * baseR * 0.55);
+          const depthFade = clamp01((z1 + 1.5) / 3.0);
+
+          list.push({
+            z: z1,
+            sx: cx + x2 * baseR * zoom * persp,
+            sy: cy + y2 * baseR * zoom * persp,
+            rad: rd.size * persp * (0.65 + depthFade * 0.5),
+            alpha: (0.22 + depthFade * 0.7) * (1 - overlayAlpha * 0.65),
+            color: rd.warm ? "#fde68a" : "#f9a8d4"
+          });
+        }
+
+        list.sort((a, b) => a.z - b.z);
+        for (const item of list) {
+          ctx.globalAlpha = item.alpha;
+          ctx.fillStyle = item.color;
+          ctx.beginPath();
+          ctx.arc(item.sx, item.sy, Math.max(0.6, item.rad), 0, Math.PI * 2);
+          ctx.fill();
+        }
+
+        if (overlayAlpha > 0.02) {
+          ctx.textAlign = "center";
+          ctx.textBaseline = "middle";
+          for (const w of wordField) {
+            const py = ((w.y - elapsed * w.speed + 10) % 1) * vh;
+            ctx.globalAlpha = overlayAlpha * (0.25 + w.depth * 0.6);
+            ctx.font = `700 ${w.size}px "Quicksand", sans-serif`;
+            ctx.fillStyle = `hsl(${w.hue}, 88%, ${70 + w.depth * 18}%)`;
+            ctx.fillText(w.phrase, w.x * vw, py);
+          }
+        }
+
+        ctx.restore();
+      } catch (err) {
+        showErr(err && err.stack ? err.stack : err);
+      }
+      requestAnimationFrame(draw);
+    }
+
+    requestAnimationFrame(draw);
+  </script>
+</body>
+</html>
